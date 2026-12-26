@@ -1,4 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- LAN matches. The debug and profile manifests add it on their own, so
+         without this line only release builds would be unable to connect. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="Gwent Go"
         android:name="${applicationName}"
