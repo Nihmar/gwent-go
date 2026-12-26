@@ -73,8 +73,14 @@ abstract final class Scoring {
   }
 
   /// Returns the strongest non-hero units in [row], all of them on a tie.
-  static List<CardInstance> strongestUnits(GameState state, RowState row) {
-    final units = row.cards.where((c) => c.isUnit).toList();
+  ///
+  /// [except] stays on the row (and keeps affecting it) but is never returned.
+  static List<CardInstance> strongestUnits(
+    GameState state,
+    RowState row, {
+    CardInstance? except,
+  }) {
+    final units = row.cards.where((c) => c.isUnit && c != except).toList();
     if (units.isEmpty) return const [];
     var best = -1;
     final result = <CardInstance>[];
@@ -94,8 +100,8 @@ abstract final class Scoring {
 
   /// Recomputes weather flags and the displayed strength of every card.
   ///
-  /// Mutates only presentation-visible values ([CardInstance.currentStrength]
-  /// and [RowState.weather]); the scoring formulas themselves are pure.
+  /// Mutates only presentation-visible values ([CardInstance.currentStrength],
+  /// [PlayerState.isWinning] and [RowState.weather]); the scoring formulas themselves are pure.
   static void refresh(GameState state) {
     for (final row in state.rows) {
       row.weather = state.activeWeather.any((type) {
@@ -109,6 +115,13 @@ abstract final class Scoring {
           card.currentStrength = cardStrength(state, row, card);
         }
       }
+    }
+    final totals = [
+      for (final player in state.players) playerTotal(state, player.index),
+    ];
+    for (final player in state.players) {
+      player.isWinning =
+          totals[player.index] > totals[state.opponentOf(player.index)];
     }
   }
 

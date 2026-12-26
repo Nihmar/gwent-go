@@ -49,7 +49,8 @@ extension _ZoneHelpers on _AbilityResolver {
 
   void toGrave(CardInstance card) {
     final zone = detach(card);
-    state.players[card.owner].graveyard.add(card);
+    // Cards created by an ability vanish instead of being discarded.
+    if (!card.temporary) state.players[card.owner].graveyard.add(card);
     if (zone == _Zone.row || zone == _Zone.special) {
       _triggerRemoved(card);
     }
@@ -64,19 +65,17 @@ extension _ZoneHelpers on _AbilityResolver {
   }
 
   void _triggerRemoved(CardInstance card) {
-    if (card.removedTriggered) return;
     String? summonId;
     if (card.hasAbility(Ability.avenger)) summonId = 'chort';
     if (card.hasAbility(Ability.avengerKambi)) summonId = 'hemdall';
     if (summonId == null) return;
-    card.removedTriggered = true;
     final definition = CardRepository.maybeById(summonId);
     if (definition == null) return;
     final summon = CardInstance(
       uid: engine.nextUid(),
       definition: definition,
       owner: card.owner,
-    );
+    )..temporary = true;
     insertSorted(state.rowState(card.owner, CardRow.close), summon);
     engine._emit(
       AbilityTriggered(

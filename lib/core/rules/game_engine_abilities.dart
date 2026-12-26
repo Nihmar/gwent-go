@@ -124,6 +124,8 @@ class _AbilityResolver {
           card.owner = state.opponentOf(player.index);
         case Ability.medic:
           _resolveMedic(player, target);
+        case Ability.scorch:
+          resolveGlobalScorch(player, source: card);
         case Ability.scorchClose:
           _resolveRowScorch(player, CardRow.close);
         case Ability.scorchRanged:
@@ -255,11 +257,13 @@ class _AbilityResolver {
     _destroyCards(Scoring.strongestUnits(state, target));
   }
 
-  void resolveGlobalScorch(PlayerState player) {
+  /// Destroys the strongest units on the battlefield, sparing [source] when a
+  /// unit (Clan Dimun Pirate) carries the ability.
+  void resolveGlobalScorch(PlayerState player, {CardInstance? source}) {
     final candidates = <CardInstance>[];
     var maxStrength = -1;
     for (final row in state.rows) {
-      for (final unit in Scoring.strongestUnits(state, row)) {
+      for (final unit in Scoring.strongestUnits(state, row, except: source)) {
         final strength = Scoring.cardStrength(state, row, unit);
         if (strength > maxStrength) {
           maxStrength = strength;

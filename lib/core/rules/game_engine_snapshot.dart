@@ -49,7 +49,6 @@ Map<String, dynamic> encodeMatch(
           'id': card.id,
           'owner': card.owner,
           'noRemove': card.noRemove,
-          'removed': card.removedTriggered,
           'temporary': card.temporary,
         },
     ],
@@ -231,7 +230,6 @@ Map<int, CardInstance> _decodeCards(Map<String, dynamic> json) {
             owner: entry['owner'] as int? ?? 0,
           )
           ..noRemove = entry['noRemove'] as bool? ?? false
-          ..removedTriggered = entry['removed'] as bool? ?? false
           ..temporary = entry['temporary'] as bool? ?? false;
   }
   return cards;

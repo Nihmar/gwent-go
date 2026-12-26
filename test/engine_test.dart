@@ -508,9 +508,14 @@ void main() {
           makeCard('fiend', owner: 0),
         ]);
 
-      // End rounds one and two so round three starts and the faction ability
-      // runs.
-      for (var i = 0; i < 4; i++) {
+      // Each seat takes one of the first two rounds, so round three starts and
+      // the faction ability runs.
+      for (final winner in [0, 1]) {
+        engine.state
+            .rowState(winner, CardRow.close)
+            .cards
+            .add(makeCard('geralt', owner: winner));
+        engine.pass(engine.state.currentPlayer);
         engine.pass(engine.state.currentPlayer);
       }
 

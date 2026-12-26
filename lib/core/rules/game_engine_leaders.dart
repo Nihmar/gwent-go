@@ -48,7 +48,7 @@ extension _LeaderAbilities on _AbilityResolver {
       case 'eredin_destroyer':
         _eredinDestroyer(player, discard: discard, deckPick: deckPick);
       case 'eredin_king':
-        _playWeatherFromDeck(player, null);
+        _playWeatherFromDeck(player, null, pick: deckPick);
       case 'francesca_queen':
         _resolveRowScorch(player, CardRow.close);
       case 'francesca_beautiful':
@@ -64,16 +64,22 @@ extension _LeaderAbilities on _AbilityResolver {
     }
   }
 
-  void _playWeatherFromDeck(PlayerState player, String? weatherAbility) {
+  /// Plays a weather card from the deck: the one whose only effect is
+  /// [weatherAbility] (a Storm is not a Fog), or any of them when it is null.
+  void _playWeatherFromDeck(
+    PlayerState player,
+    String? weatherAbility, {
+    CardInstance? pick,
+  }) {
     final candidates = player.deck
         .where(
           (c) => weatherAbility == null
               ? c.isWeather
-              : c.abilities.contains(weatherAbility),
+              : c.abilities.length == 1 && c.hasAbility(weatherAbility),
         )
         .toList();
     if (candidates.isEmpty) return;
-    _placeWeather(candidates.first);
+    _placeWeather(candidates.contains(pick) ? pick! : candidates.first);
   }
 
   void _leaderHorn(PlayerState player, CardRow row) {
@@ -129,9 +135,13 @@ extension _LeaderAbilities on _AbilityResolver {
     List<CardInstance>? discard,
     CardInstance? deckPick,
   }) {
-    final discarded = (discard != null && discard.isNotEmpty)
-        ? discard.where(player.hand.contains).take(2).toList()
-        : discardOrder(player).take(2).toList();
+    // The cost is two cards whenever the hand has them: the player's choice
+    // first, completed by the most disposable cards.
+    final discarded = {
+      ...?discard?.where(player.hand.contains),
+      ...discardOrder(player),
+      ...player.hand,
+    }.take(2).toList();
     for (final card in discarded) {
       toGrave(card);
     }
