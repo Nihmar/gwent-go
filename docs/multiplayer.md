@@ -238,7 +238,7 @@ Every connection checks:
 
 - `protocolVersion` — message/command compatibility.
 - `catalogHash` — the exact card set and abilities, so ids and rules agree.
-- `rulesVersion` — optional, for balance changes that keep the catalog stable.
+- `rulesVersion` — bumped for rule changes that keep the catalog stable.
 
 Mismatches are rejected in the lobby with a localized message.
 

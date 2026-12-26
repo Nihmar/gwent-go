@@ -80,6 +80,23 @@ void main() {
       expect(controller.localSeat, controller.state.currentPlayer);
       controller.dispose();
     });
+
+    test('a resumed match stays hotseat and asks for the device', () {
+      final first = hotseatController()..start();
+      first.confirmMulligan();
+      final snapshot = first.snapshot()!;
+      first.dispose();
+
+      final resumed = GameController.resume(snapshot);
+
+      expect(resumed.hotseat, isTrue);
+      expect(resumed.pendingSeat, 1);
+      expect(resumed.state.players[1].mulliganDone, isFalse);
+      resumed.confirmSeatSwitch();
+      expect(resumed.localSeat, 1);
+      expect(resumed.isMulligan, isTrue);
+      resumed.dispose();
+    });
   });
 
   group('Hotseat screen', () {
@@ -118,6 +135,23 @@ void main() {
       expect(find.byType(PassDeviceOverlay), findsNothing);
       expect(find.byType(MulliganOverlay), findsOneWidget);
       expect(find.byType(GwentCard), findsWidgets);
+    });
+
+    testWidgets('the result names the winning seat instead of "you"', (
+      tester,
+    ) async {
+      final controller = hotseatController()..start();
+      await tester.pumpWidget(
+        GwentApp(home: GameScreen(controller: controller)),
+      );
+      controller.state
+        ..phase = GamePhase.gameOver
+        ..matchWinner = 0;
+      controller.selectCard(null);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Player 1 wins the match'), findsOneWidget);
+      expect(find.text('You'), findsNothing);
     });
   });
 }

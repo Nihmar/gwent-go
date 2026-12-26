@@ -96,7 +96,6 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
         (snapshot != null
             ? GameController.resume(
                 snapshot,
-                hotseat: widget.hotseat,
                 sounds: widget.sounds,
               )
             : GameController(
@@ -177,6 +176,12 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() {});
     _watchOpponent();
+    final revealed = controller.takeRevealed();
+    if (revealed.isNotEmpty && !controller.isGameOver) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) showRevealedCards(context, revealed);
+      });
+    }
     if (controller.isGameOver) {
       if (!_gameOverShown) {
         _gameOverShown = true;
@@ -228,15 +233,15 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     final winner = controller.state.matchWinner;
     final title = winner == null
         ? strings.matchDrawn
-        : winner == controller.human.index
+        : winner == controller.localSeat && !controller.hotseat
         ? strings.winnerYou
-        : strings.winnerOpponent(controller.opponent.name);
+        : strings.winnerOpponent(playerLabel(strings, controller, winner));
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
         title: Text(title),
-        content: GameScoreTable(state: controller.state),
+        content: GameScoreTable(controller: controller),
         actions: [
           FilledButton(
             onPressed: () => Navigator.of(context).pop(),
@@ -274,7 +279,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                   PassDeviceOverlay(controller: controller)
                 else ...[
                   wide ? _buildDesktop(context) : _buildPhone(context),
-                  if (!controller.opponentOnline)
+                  if (!controller.opponentOnline && !controller.isGameOver)
                     Positioned(
                       top: 8,
                       left: 12,
@@ -304,6 +309,32 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// The three rows of [player], mirrored so both close rows face each other.
+  List<Widget> _side(PlayerState player, double cardWidth) {
+    final mine = player == controller.human;
+    const rows = [CardRow.close, CardRow.ranged, CardRow.siege];
+    return [
+      for (final row in mine ? rows : rows.reversed)
+        Padding(
+          padding: EdgeInsets.only(top: mine ? 5 : 0, bottom: mine ? 0 : 5),
+          child: RowStrip(
+            state: controller.state,
+            owner: player.index,
+            row: row,
+            cardWidth: cardWidth,
+            flashTick: controller.flashCounter,
+            flashColor: controller.flashColorFor,
+            leading: player.isWinning,
+            onCardTap: (card) => showCardDetail(
+              context,
+              card.definition,
+              strength: card.currentStrength,
+            ),
+          ),
+        ),
+    ];
+  }
+
   // ---------------------------------------------------------------------------
   // Phone layout
   // ---------------------------------------------------------------------------
@@ -319,56 +350,14 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             child: Column(
               children: [
-                for (final row in [
-                  CardRow.siege,
-                  CardRow.ranged,
-                  CardRow.close,
-                ])
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 5),
-                    child: RowStrip(
-                      state: controller.state,
-                      owner: controller.opponent.index,
-                      row: row,
-                      cardWidth: cardWidth,
-                      flashTick: controller.flashCounter,
-                      flashColor: controller.flashColorFor,
-                      leading: controller.opponent.isWinning,
-                      onCardTap: (card) => showCardDetail(
-                        context,
-                        card.definition,
-                        strength: card.currentStrength,
-                      ),
-                    ),
-                  ),
+                ..._side(controller.opponent, cardWidth),
                 const MidRule(),
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: WeatherBand(state: controller.state, cardWidth: 28),
                 ),
                 const MidRule(),
-                for (final row in [
-                  CardRow.close,
-                  CardRow.ranged,
-                  CardRow.siege,
-                ])
-                  Padding(
-                    padding: const EdgeInsets.only(top: 5),
-                    child: RowStrip(
-                      state: controller.state,
-                      owner: controller.human.index,
-                      row: row,
-                      cardWidth: cardWidth,
-                      flashTick: controller.flashCounter,
-                      flashColor: controller.flashColorFor,
-                      leading: controller.human.isWinning,
-                      onCardTap: (card) => showCardDetail(
-                        context,
-                        card.definition,
-                        strength: card.currentStrength,
-                      ),
-                    ),
-                  ),
+                ..._side(controller.human, cardWidth),
                 const SizedBox(height: 6),
                 GameHand(controller: controller, cardWidth: 76, scroll: true),
               ],
@@ -412,7 +401,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
               children: [
                 GamePreviewPanel(controller: controller),
                 const SizedBox(height: 10),
-                GameScoreTable(state: controller.state),
+                GameScoreTable(controller: controller),
                 const SizedBox(height: 10),
                 GameActions(controller: controller, vertical: true),
               ],
@@ -435,56 +424,14 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
               padding: const EdgeInsets.symmetric(horizontal: 6),
               child: Column(
                 children: [
-                  for (final row in [
-                    CardRow.siege,
-                    CardRow.ranged,
-                    CardRow.close,
-                  ])
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 5),
-                      child: RowStrip(
-                        state: controller.state,
-                        owner: controller.opponent.index,
-                        row: row,
-                        cardWidth: cardWidth,
-                        flashTick: controller.flashCounter,
-                        flashColor: controller.flashColorFor,
-                        leading: controller.opponent.isWinning,
-                        onCardTap: (card) => showCardDetail(
-                          context,
-                          card.definition,
-                          strength: card.currentStrength,
-                        ),
-                      ),
-                    ),
+                  ..._side(controller.opponent, cardWidth),
                   const MidRule(),
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 6),
                     child: WeatherBand(state: controller.state),
                   ),
                   const MidRule(),
-                  for (final row in [
-                    CardRow.close,
-                    CardRow.ranged,
-                    CardRow.siege,
-                  ])
-                    Padding(
-                      padding: const EdgeInsets.only(top: 5),
-                      child: RowStrip(
-                        state: controller.state,
-                        owner: controller.human.index,
-                        row: row,
-                        cardWidth: cardWidth,
-                        flashTick: controller.flashCounter,
-                        flashColor: controller.flashColorFor,
-                        leading: controller.human.isWinning,
-                        onCardTap: (card) => showCardDetail(
-                          context,
-                          card.definition,
-                          strength: card.currentStrength,
-                        ),
-                      ),
-                    ),
+                  ..._side(controller.human, cardWidth),
                   const SizedBox(height: 10),
                   GameHand(controller: controller, cardWidth: 88),
                 ],

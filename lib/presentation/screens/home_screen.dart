@@ -7,6 +7,7 @@ import '../../core/models/player.dart';
 import '../../core/persistence/key_value_store.dart';
 import '../../core/persistence/profile_repository.dart';
 import '../../core/rules/deck_validator.dart';
+import '../../core/rules/game_engine.dart';
 import '../audio/sound_service.dart';
 import '../controllers/settings_controller.dart';
 import '../localization.dart';
@@ -92,11 +93,11 @@ class _HomeScreenState extends State<HomeScreen> {
       _showInvalidDeck(validation);
       return;
     }
-    final opponentFaction = playableFactions.firstWhere(
-      (f) => f != chosen.faction,
-      orElse: () => CardFaction.monsters,
+    // As in the reference game: any default deck, led by any of its leaders.
+    final base = (CardRepository.defaultDecks()..shuffle()).first;
+    final opponentDeck = base.copyWith(
+      leader: (CardRepository.leadersFor(base.faction)..shuffle()).first,
     );
-    final opponentDeck = CardRepository.defaultDeckFor(opponentFaction)!;
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => GameScreen(
@@ -105,7 +106,7 @@ class _HomeScreenState extends State<HomeScreen> {
           difficulty: _difficulty,
           hotseat: hotseat,
           sounds: widget.sounds,
-          onFinished: _onMatchFinished,
+          onFinished: (winner) => _onMatchFinished(winner, hotseat: hotseat),
           onPersist: (snapshot) => _settings.saveMatch(snapshot),
         ),
       ),
@@ -154,14 +155,22 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => GameScreen(
           snapshot: snapshot,
           sounds: widget.sounds,
-          onFinished: _onMatchFinished,
+          onFinished: (winner) => _onMatchFinished(
+            winner,
+            hotseat: isHotseatSnapshot(snapshot),
+          ),
           onPersist: (value) => _settings.saveMatch(value),
         ),
       ),
     );
   }
 
-  void _onMatchFinished(int? winner) {
+  void _onMatchFinished(int? winner, {required bool hotseat}) {
+    // With two people on one device there is no "my" win to count.
+    if (hotseat) {
+      _settings.clearSavedMatch();
+      return;
+    }
     _settings.recordMatch(winner: winner, humanIndex: 0);
   }
 
@@ -495,7 +504,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: DecksPanel(
                           deck: _deck,
                           onManage: _editDeck,
-                          onSelect: _settings.saveDeck,
+                          decks: [
+                            for (final faction in playableFactions)
+                              _settings.deckFor(faction),
+                          ],
+                          onSelect: (deck) =>
+                              _settings.setFaction(deck.faction),
                           stats: _settings.stats,
                         ),
                       ),

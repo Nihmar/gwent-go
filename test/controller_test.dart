@@ -263,5 +263,61 @@ void main() {
       expect(controller.human.hand.map((c) => c.id), contains('gryffin'));
       controller.dispose();
     });
+
+    test('Eredin, King of the Wild Hunt asks which weather card to play', () {
+      final leader = CardRepository.leadersFor(
+        CardFaction.monsters,
+      ).firstWhere((card) => card.hasAbility('eredin_king'));
+      final controller = buildLeaderController(leader.id, CardFaction.monsters);
+      controller.start();
+      controller.confirmMulligan();
+      controller.state.currentPlayer = 0;
+      final fog = makeCard('fog', owner: 0);
+      controller.human.deck
+        ..clear()
+        ..addAll([makeCard('frost', owner: 0), fog]);
+
+      controller.activateLeader();
+      expect((controller.pendingChoice as TargetChoice).targets, hasLength(2));
+      controller.chooseTargets([fog]);
+
+      expect(controller.state.weatherCards.map((c) => c.id), ['fog']);
+      controller.dispose();
+    });
+
+    test('Emhyr, Emperor of Nilfgaard reveals three cards once', () {
+      final leader = CardRepository.leadersFor(
+        CardFaction.nilfgaard,
+      ).firstWhere((card) => card.hasAbility('emhyr_emperor'));
+      final controller = buildLeaderController(
+        leader.id,
+        CardFaction.nilfgaard,
+      );
+      controller.start();
+      controller.confirmMulligan();
+      controller.state.currentPlayer = 0;
+
+      controller.activateLeader();
+
+      expect(controller.takeRevealed(), hasLength(3));
+      expect(controller.takeRevealed(), isEmpty);
+      controller.dispose();
+    });
+
+    test("a lone Scoia'tael player can hand over the first turn", () {
+      final leader = CardRepository.leadersFor(CardFaction.scoiatael).first;
+      final controller = buildLeaderController(
+        leader.id,
+        CardFaction.scoiatael,
+      );
+      controller.start();
+      expect(controller.canChooseFirstPlayer, isTrue);
+
+      controller.setGoFirst(false);
+      controller.confirmMulligan();
+
+      expect(controller.state.firstPlayer, 1);
+      controller.dispose();
+    });
   });
 }

@@ -49,8 +49,8 @@ stay small and cohesive.
 board (and always restoring it), then the three personalities in `ai_players.dart`
 select differently:
 
-- **Easy** — greedy, plays its strongest card, never passes or uses a leader
-  while it can still act.
+- **Easy** — greedy, plays its strongest legal card, never passes or uses a
+  leader while it can still act.
 - **Normal** — weighs every option and samples one proportionally, using the
   reference heuristics.
 - **Hard** — deterministic greedy play plus card-advantage aware passing and
@@ -158,10 +158,13 @@ unchanged.
 ## Known limitations / follow-ups
 
 - **Rule choices for the human:** target selection is implemented for Decoy,
-  Medic, Eredin's Destroyer of Worlds (discard two, then draw one), Emhyr's
-  Relentless and Eredin's Bringer of Death (pick from a discard pile). Emhyr's
-  Emperor emits the revealed cards as an event but does not show them in a
-  dedicated dialog yet.
+  Medic, Eredin's Destroyer of Worlds (discard two, then draw one), Eredin,
+  King of the Wild Hunt (pick a weather card), Emhyr's Relentless and Eredin's
+  Bringer of Death (pick from a discard pile). A Medic revived by another Medic
+  picks its own target automatically.
+- **LAN guest:** the guest never sees its deck, so for abilities that search it
+  the host picks the card, and Emhyr's Emperor does not show it the revealed
+  cards. Both need the projection to carry private choices.
 - **King Bran** is described as "units only lose half their Strength in bad
   weather"; the reference implementation does not apply it, so this project
   implements the ceiled half as the intended behaviour.

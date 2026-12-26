@@ -155,6 +155,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get resetStats => 'Reset statistics';
 
   @override
+  String get resetStatsConfirm =>
+      'This permanently clears your match history totals.';
+
+  @override
+  String get reset => 'Reset';
+
+  @override
+  String get goFirst => 'Go first';
+
+  @override
+  String get goSecond => 'Go second';
+
+  @override
+  String get revealedCardsTitle => 'Revealed from the opponent\'s hand';
+
+  @override
   String get language => 'Language';
 
   @override

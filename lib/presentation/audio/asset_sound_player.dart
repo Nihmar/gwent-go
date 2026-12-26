@@ -29,10 +29,6 @@ class AssetSoundPlayer implements SoundPlayer {
       _missing.add(cue);
       return;
     }
-    if (!await _exists(asset)) {
-      _missing.add(cue);
-      return;
-    }
     try {
       var player = _players[cue];
       if (player == null) {

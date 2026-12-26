@@ -383,12 +383,15 @@ class DecksPanel extends StatelessWidget {
   const DecksPanel({
     super.key,
     required this.deck,
+    required this.decks,
     required this.onManage,
     required this.onSelect,
     required this.stats,
   });
 
+  /// The deck in use, and the current deck of every faction.
   final DeckDefinition deck;
+  final List<DeckDefinition> decks;
   final VoidCallback onManage;
   final ValueChanged<DeckDefinition> onSelect;
   final MatchStats stats;
@@ -396,7 +399,6 @@ class DecksPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final strings = context.strings;
-    final decks = CardRepository.defaultDecks();
     return HomeSurface(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -418,7 +420,7 @@ class DecksPanel extends StatelessWidget {
                 final item = decks[index];
                 return _DeckTile(
                   deck: item,
-                  selected: item.id == deck.id,
+                  selected: item.faction == deck.faction,
                   onTap: () => onSelect(item),
                 );
               },
