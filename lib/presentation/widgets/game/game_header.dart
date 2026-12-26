@@ -5,6 +5,7 @@ import '../../../core/models/game_state.dart';
 import '../../controllers/game_controller.dart';
 import '../../localization.dart';
 import '../../theme/gwent_colors.dart';
+import 'game_score_table.dart';
 
 /// Top bar of the match screen: opponent summary and round counter.
 class GameHeader extends StatelessWidget {
@@ -52,7 +53,7 @@ class GameHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  opponent.name,
+                  playerLabel(strings, controller, opponent.index),
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontWeight: FontWeight.w600,
@@ -60,10 +61,12 @@ class GameHeader extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  strings.opponentSummary(
-                    strings.factionName(opponent.faction),
-                    strings.difficultyName(opponent.difficulty),
-                  ),
+                  opponent.isHuman
+                      ? strings.factionName(opponent.faction)
+                      : strings.opponentSummary(
+                          strings.factionName(opponent.faction),
+                          strings.difficultyName(opponent.difficulty),
+                        ),
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: GwentColors.onSurfaceVariant,

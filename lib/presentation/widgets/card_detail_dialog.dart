@@ -101,9 +101,8 @@ String cardTypeLine(AppLocalizations strings, CardDefinition card) {
   if (card.isLeader) return strings.cardTypeLeader;
   if (card.isWeather) return strings.cardTypeWeather;
   if (card.isSpecial) return strings.cardTypeSpecial;
-  final row = card.row == CardRow.agile ? CardRow.close : card.row;
   final hero = card.isHero ? ' · ${strings.tagHero}' : '';
-  return '${strings.rowName(row)}$hero';
+  return '${strings.rowName(card.row)}$hero';
 }
 
 /// Localized category tags shown in the detail dialog.

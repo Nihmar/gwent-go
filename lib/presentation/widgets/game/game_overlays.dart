@@ -96,6 +96,22 @@ class MulliganOverlay extends StatelessWidget {
                   ),
                 ),
               ),
+              if (controller.canChooseFirstPlayer)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: SegmentedButton<bool>(
+                    segments: [
+                      ButtonSegment(value: true, label: Text(strings.goFirst)),
+                      ButtonSegment(
+                        value: false,
+                        label: Text(strings.goSecond),
+                      ),
+                    ],
+                    selected: {controller.goFirst},
+                    onSelectionChanged: (value) =>
+                        controller.setGoFirst(value.single),
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.all(20),
                 child: FilledButton.icon(
@@ -267,6 +283,35 @@ class _ChoiceOverlayState extends State<ChoiceOverlay> {
     );
   }
 }
+
+/// Shows the opponent cards uncovered by Emhyr, Emperor of Nilfgaard.
+Future<void> showRevealedCards(
+  BuildContext context,
+  List<CardInstance> cards,
+) => showDialog<void>(
+  context: context,
+  builder: (context) => AlertDialog(
+    title: Text(context.strings.revealedCardsTitle),
+    content: Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final card in cards)
+          GwentCard(
+            definition: card.definition,
+            strength: card.baseStrength,
+            width: 78,
+          ),
+      ],
+    ),
+    actions: [
+      FilledButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: Text(context.strings.close),
+      ),
+    ],
+  ),
+);
 
 /// Full-screen hand-over used by hotseat play.
 ///

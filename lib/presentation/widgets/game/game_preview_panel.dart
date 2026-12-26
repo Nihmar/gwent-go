@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/models/card.dart';
 import '../../controllers/game_controller.dart';
 import '../../localization.dart';
 import '../../theme/gwent_colors.dart';
+import '../card_detail_dialog.dart';
 import '../gwent_card.dart';
 
 /// Selected-card preview with the play action.
@@ -56,7 +56,7 @@ class GamePreviewPanel extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          _typeLine(context, card.definition),
+                          cardTypeLine(strings, card.definition),
                           style: const TextStyle(
                             color: GwentColors.onSurfaceVariant,
                             fontSize: 12,
@@ -99,16 +99,6 @@ class GamePreviewPanel extends StatelessWidget {
       return Padding(padding: const EdgeInsets.all(16), child: content);
     }
     return _SurfacePanel(child: content);
-  }
-
-  String _typeLine(BuildContext context, CardDefinition card) {
-    final strings = context.strings;
-    if (card.isLeader) return strings.cardTypeLeader;
-    if (card.isWeather) return strings.cardTypeWeather;
-    if (card.isSpecial) return strings.cardTypeSpecial;
-    final row = card.row == CardRow.agile ? CardRow.close : card.row;
-    final hero = card.isHero ? ' · ${strings.tagHero}' : '';
-    return '${strings.rowName(row)}$hero';
   }
 }
 

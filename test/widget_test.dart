@@ -13,6 +13,7 @@ import 'package:gwent_go/presentation/controllers/game_controller.dart';
 import 'package:gwent_go/presentation/controllers/settings_controller.dart';
 import 'package:gwent_go/presentation/screens/game_screen.dart';
 import 'package:gwent_go/presentation/screens/home_screen.dart';
+import 'package:gwent_go/presentation/screens/settings_screen.dart';
 import 'package:gwent_go/presentation/widgets/game/game_hand.dart';
 import 'package:gwent_go/presentation/widgets/game/game_overlays.dart';
 import 'package:gwent_go/presentation/widgets/gwent_card.dart';
@@ -64,6 +65,49 @@ void main() {
 
       expect(find.byType(NavigationRail), findsOneWidget);
       expect(find.text('New match'), findsOneWidget);
+    });
+
+    testWidgets('picking a faction on desktop keeps its edited deck', (
+      tester,
+    ) async {
+      setSurface(tester, 1280, 900);
+      final settings = SettingsController(
+        ProfileRepository(InMemoryKeyValueStore()),
+      );
+      final edited = CardRepository.defaultDeckFor(
+        CardFaction.monsters,
+      )!.copyWith(name: 'My monsters');
+      await settings.saveDeck(edited);
+      await settings.setFaction(CardFaction.realms);
+      await tester.pumpWidget(GwentApp(home: HomeScreen(settings: settings)));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('My monsters'));
+      await tester.tap(find.text('My monsters'));
+      await tester.pumpAndSettle();
+
+      expect(settings.settings.faction, CardFaction.monsters);
+      expect(settings.deckFor(CardFaction.monsters).name, 'My monsters');
+      settings.dispose();
+    });
+
+    testWidgets('resetting the statistics asks first', (tester) async {
+      setSurface(tester, 412, 915);
+      final settings = SettingsController(
+        ProfileRepository(InMemoryKeyValueStore()),
+      );
+      await settings.recordMatch(winner: 0, humanIndex: 0);
+      await tester.pumpWidget(
+        GwentApp(home: SettingsScreen(settings: settings)),
+      );
+      await tester.tap(find.text('Reset statistics'));
+      await tester.pumpAndSettle();
+      expect(settings.stats.matches, 1);
+
+      await tester.tap(find.text('Reset'));
+      await tester.pumpAndSettle();
+      expect(settings.stats.matches, 0);
+      settings.dispose();
     });
 
     testWidgets('starting a match opens the mulligan board', (tester) async {

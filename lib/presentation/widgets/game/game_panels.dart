@@ -9,6 +9,7 @@ import '../../localization.dart';
 import '../../theme/gwent_colors.dart';
 import '../board_widgets.dart';
 import 'card_effects.dart';
+import 'game_score_table.dart';
 import '../gwent_card.dart';
 
 /// Label for a leader control: a passive leader is never "used", and an
@@ -186,7 +187,7 @@ class GamePlayerPanel extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      opponent ? player.name : strings.you,
+                      playerLabel(strings, controller, player.index),
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
@@ -200,7 +201,7 @@ class GamePlayerPanel extends StatelessWidget {
                   ],
                 ),
               ),
-              if (opponent)
+              if (opponent && !player.isHuman)
                 Chip(
                   label: Text(strings.difficultyName(player.difficulty)),
                   visualDensity: VisualDensity.compact,

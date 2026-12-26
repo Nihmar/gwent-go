@@ -2,14 +2,30 @@ import 'package:flutter/material.dart';
 
 import '../../../core/models/game_state.dart';
 import '../../../core/rules/scoring.dart';
+import '../../../l10n/generated/app_localizations.dart';
+import '../../controllers/game_controller.dart';
 import '../../localization.dart';
 import '../../theme/gwent_colors.dart';
 
+/// How the player at [seat] is called on this device: two people sharing it are
+/// both "you", so they are numbered instead.
+String playerLabel(
+  AppLocalizations strings,
+  GameController controller,
+  int seat,
+) {
+  if (controller.hotseat) return strings.playerSeat(seat + 1);
+  if (seat == controller.localSeat) return strings.you;
+  return controller.state.players[seat].name;
+}
+
 /// Round-by-round score table shown in the desktop rail and the end dialog.
 class GameScoreTable extends StatelessWidget {
-  const GameScoreTable({super.key, required this.state});
+  const GameScoreTable({super.key, required this.controller});
 
-  final GameState state;
+  final GameController controller;
+
+  GameState get state => controller.state;
 
   @override
   Widget build(BuildContext context) {
@@ -42,7 +58,7 @@ class GameScoreTable extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.all(4),
                 child: Text(
-                  player.isHuman ? strings.you : player.name,
+                  playerLabel(strings, controller, player.index),
                   style: const TextStyle(color: GwentColors.onSurfaceVariant),
                 ),
               ),

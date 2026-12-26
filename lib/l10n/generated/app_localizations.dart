@@ -376,6 +376,36 @@ abstract class AppLocalizations {
   /// **'Reset statistics'**
   String get resetStats;
 
+  /// No description provided for @resetStatsConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'This permanently clears your match history totals.'**
+  String get resetStatsConfirm;
+
+  /// No description provided for @reset.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get reset;
+
+  /// No description provided for @goFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Go first'**
+  String get goFirst;
+
+  /// No description provided for @goSecond.
+  ///
+  /// In en, this message translates to:
+  /// **'Go second'**
+  String get goSecond;
+
+  /// No description provided for @revealedCardsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Revealed from the opponent\'s hand'**
+  String get revealedCardsTitle;
+
   /// No description provided for @language.
   ///
   /// In en, this message translates to:

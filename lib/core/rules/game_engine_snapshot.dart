@@ -104,6 +104,10 @@ bool isValidMatchSnapshot(Map<String, dynamic> json) {
   }
 }
 
+/// Whether [json] is a match between two humans sharing this device.
+bool isHotseatSnapshot(Map<String, dynamic> json) => (json['players'] as List)
+    .every((player) => (player as Map)['human'] == true);
+
 /// Result of decoding a snapshot.
 class DecodedMatch {
   const DecodedMatch(this.state, this.maxUid);

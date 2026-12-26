@@ -11,6 +11,7 @@ import '../../core/ai/ai_players.dart';
 import '../../core/models/card.dart';
 import '../../core/models/game_state.dart';
 import '../../core/models/player.dart';
+import '../../core/rules/game_command.dart';
 import '../../core/rules/game_engine.dart';
 import '../../core/rules/game_event.dart';
 import '../../core/session/client_session.dart';
@@ -46,6 +47,9 @@ class TargetChoice extends PendingChoice {
 ///
 /// In [hotseat] mode two humans share the device: the local seat follows the
 /// turn and the UI asks them to pass the device before the next hand is shown.
+///
+/// Longer than the 500-line guideline on purpose: every method here acts on the
+/// same selection state, so splitting it would only scatter that state.
 class GameController extends ChangeNotifier {
   GameController({
     required DeckDefinition humanDeck,
@@ -98,23 +102,30 @@ class GameController extends ChangeNotifier {
   }
 
   /// Resumes a match from a snapshot produced by [snapshot] using the given
-  /// snapshot (which already carries the player names).
+  /// snapshot (which already carries the player names and who is human).
   factory GameController.resume(
     Map<String, dynamic> snapshot, {
     int localSeat = 0,
-    bool hotseat = false,
     SoundService? sounds,
   }) {
+    final hotseat = isHotseatSnapshot(snapshot);
+    final engine = GameEngine.fromJson(snapshot);
     final controller = GameController._(
-      EngineBackend(GameEngine.fromJson(snapshot)),
-      localSeat: localSeat,
+      EngineBackend(engine),
+      localSeat: hotseat ? _seatToAct(engine.state) : localSeat,
       hotseat: hotseat,
       sounds: sounds,
     );
+    // Whoever reopens the app must not see the other player's hand.
+    if (hotseat) controller._pendingSeat = controller._localSeat;
     controller._runAiMulligan();
     controller._driver.onStateChanged();
     return controller;
   }
+
+  static int _seatToAct(GameState state) => state.phase == GamePhase.mulligan
+      ? state.players.firstWhere((p) => !p.mulliganDone).index
+      : state.currentPlayer;
 
   GameController._(
     this._backend, {
@@ -193,6 +204,13 @@ class GameController extends ChangeNotifier {
 
   final List<CardInstance> redrawPicks = [];
 
+  /// Whether a lone Scoia'tael player wants the first turn.
+  bool goFirst = true;
+
+  /// Opponent cards the local leader just uncovered (Emhyr, Emperor of
+  /// Nilfgaard), until the UI takes them.
+  List<CardInstance> _revealed = const [];
+
   CardInstance? selectedCard;
   PendingChoice? pendingChoice;
   bool isAiThinking = false;
@@ -225,6 +243,24 @@ class GameController extends ChangeNotifier {
   /// True while any other seat is acting.
   bool get isRemoteTurn =>
       state.phase == GamePhase.playing && state.currentPlayer != localSeat;
+
+  /// Only a Scoia'tael player facing another faction picks who starts.
+  bool get canChooseFirstPlayer =>
+      isMulligan &&
+      human.faction == CardFaction.scoiatael &&
+      opponent.faction != CardFaction.scoiatael;
+
+  void setGoFirst(bool value) {
+    goFirst = value;
+    notifyListeners();
+  }
+
+  /// Returns the cards revealed to this player once, clearing them.
+  List<CardInstance> takeRevealed() {
+    final cards = _revealed;
+    _revealed = const [];
+    return cards;
+  }
 
   int get redrawsLeft => GameEngine.maxRedraws - human.redraws;
 
@@ -330,6 +366,14 @@ class GameController extends ChangeNotifier {
       _backend.redraw(human.index, card);
     }
     redrawPicks.clear();
+    if (canChooseFirstPlayer) {
+      _backend.apply(
+        ChooseFirstPlayerCommand(
+          player: human.index,
+          firstPlayer: goFirst ? human.index : opponent.index,
+        ),
+      );
+    }
     _backend.finishMulligan(human.index);
     _drainEvents();
     _syncHotseat();
@@ -425,6 +469,13 @@ class GameController extends ChangeNotifier {
         final targets = human.graveyard.where((c) => c.isUnit).toList();
         if (targets.isEmpty) break;
         pendingChoice = TargetChoice(targets, TargetKind.graveyard);
+        notifyListeners();
+        return;
+      case 'eredin_king':
+        // A guest cannot see its deck, so there the host picks the card.
+        final weather = human.deck.where((c) => c.isWeather).toList();
+        if (weather.isEmpty) break;
+        pendingChoice = TargetChoice(weather, TargetKind.deck);
         notifyListeners();
         return;
       default:
@@ -523,6 +574,10 @@ class GameController extends ChangeNotifier {
     if (events.isNotEmpty) unawaited(_sounds?.handle(events) ?? Future<void>.value());
     for (final event in events) {
       if (event is AbilityTriggered && event.cards.isNotEmpty) {
+        if (event.ability == 'emhyr_emperor') {
+          if (event.player == _localSeat) _revealed = event.cards;
+          continue;
+        }
         final color = GwentColors.abilityEffect(event.ability);
         for (final card in event.cards) {
           _flashCounters[card.uid] = (_flashCounters[card.uid] ?? 0) + 1;
