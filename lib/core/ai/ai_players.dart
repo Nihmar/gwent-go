@@ -1,4 +1,3 @@
-import '../models/card.dart';
 import '../models/player.dart';
 import '../rules/game_engine.dart';
 import 'ai.dart';
@@ -16,11 +15,17 @@ AiPlayer createAi(Difficulty difficulty) => switch (difficulty) {
 class EasyAi implements AiPlayer {
   @override
   AiAction decide(GameEngine engine, PlayerState player) {
-    if (player.hand.isEmpty) return const AiPass();
-    final cards = List<CardInstance>.of(player.hand)
-      ..sort((a, b) => b.baseStrength.compareTo(a.baseStrength));
+    final cards = player.hand
+        .where((card) => engine.canPlayCard(player.index, card))
+        .toList();
+    if (cards.isEmpty) return const AiPass();
+    cards.sort((a, b) => b.baseStrength.compareTo(a.baseStrength));
     final best = cards.first;
-    return AiPlayCard(best);
+    if (!best.usesRowSpecialSlot) return AiPlayCard(best);
+    final free = engine.state
+        .rowsFor(player.index)
+        .firstWhere((row) => !row.hasSpecial);
+    return AiPlayCard(best, targetRow: free.row);
   }
 }
 
@@ -30,14 +35,11 @@ class NormalAi implements AiPlayer {
   @override
   AiAction decide(GameEngine engine, PlayerState player) {
     final evaluator = AiEvaluator(engine, player.index);
+    if (evaluator.roundSecured) return const AiPass();
     final candidates = evaluator.candidates();
-    if (candidates.isEmpty) return const AiPass();
     final total = candidates.fold<double>(0, (a, c) => a + c.weight);
-    if (total <= 0) {
-      final playable = candidates.where((c) => c.action is! AiPass).toList();
-      if (playable.isEmpty) return const AiPass();
-      return playable.first.action;
-    }
+    // Nothing is worth playing: keep the cards for the next round.
+    if (total <= 0) return const AiPass();
     var roll = engine.random.nextDouble() * total;
     for (final candidate in candidates) {
       roll -= candidate.weight;
@@ -55,6 +57,7 @@ class HardAi implements AiPlayer {
   @override
   AiAction decide(GameEngine engine, PlayerState player) {
     final evaluator = AiEvaluator(engine, player.index);
+    if (evaluator.roundSecured) return const AiPass();
     final candidates = evaluator
         .candidates()
         .where((c) => c.action is! AiPass)
@@ -74,11 +77,8 @@ class HardAi implements AiPlayer {
     final opponent = evaluator.opponent;
     final difference = evaluator.playerTotal - evaluator.opponentTotal;
 
-    // Winning the round is already secured once the opponent has passed.
-    if (opponent.passed) {
-      if (difference > 0) return 1000;
-      return 0;
-    }
+    // The opponent is out and still ahead: catching up is the only option.
+    if (opponent.passed) return 0;
 
     // Never pass a round that would cost the last gem.
     if (player.roundsWon == 1) return 0;

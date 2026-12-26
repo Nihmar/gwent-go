@@ -91,8 +91,13 @@ class LocalAiDriver implements TurnDriver {
     final applied = switch (action) {
       AiPlayCard(:final card, :final targetRow, :final target) => engine
           .playCard(seat, card, targetRow: targetRow, target: target),
-      AiActivateLeader(:final targetRow, :final target) => engine
-          .activateLeader(seat, targetRow: targetRow, target: target),
+      AiActivateLeader(:final targetRow, :final target, :final deckPick) =>
+        engine.activateLeader(
+          seat,
+          targetRow: targetRow,
+          target: target,
+          deckPick: deckPick,
+        ),
       AiPass() => _pass(),
     };
     // A rejected action would otherwise stall the match, so fall back to
