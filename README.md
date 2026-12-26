@@ -106,9 +106,13 @@ should be updated if those platforms are ever enabled.
 1. Set the new version in `pubspec.yaml` and in the `version` string of
    `lib/l10n/app_en.arb`, then merge to `main`.
 2. Push a matching tag, for example `v0.1.0`. The *Release* workflow tests the
-   app, builds the Linux and Windows bundles and leaves them in a draft release.
-3. Build the APK where the keystore lives (`flutter build apk --release`), add it
-   with `gh release upload <tag> <apk>`, review the notes and publish the draft.
+   app, builds the APK and the Linux and Windows bundles, and leaves them in a
+   draft release.
+3. Review the notes and publish the draft.
+
+The APK is signed with the release key held in two repository secrets:
+`ANDROID_KEYSTORE_BASE64` (the keystore, base64 encoded) and
+`ANDROID_KEY_PROPERTIES` (the contents of `android/key.properties`).
 
 ## Assets
 

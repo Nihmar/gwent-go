@@ -1,6 +1,5 @@
-# Pushing a `v*` tag tests the app, builds the desktop bundles and collects them
-# in a draft release. The Android APK is signed with a key that stays off CI, so
-# it is attached by hand before publishing (see README, "Releasing").
+# Pushing a `v*` tag tests the app, builds every platform and collects the
+# packages in a draft release (see README, "Releasing").
 name: Release
 
 on:
@@ -23,6 +22,7 @@ jobs:
           # The oldest supported image, so the bundle runs on older glibc too.
           - { os: ubuntu-22.04, platform: linux }
           - { os: windows-latest, platform: windows }
+          - { os: ubuntu-latest, platform: apk }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -38,7 +38,7 @@ jobs:
             echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
           fi
       - name: Install Linux build dependencies
-        if: runner.os == 'Linux'
+        if: matrix.platform == 'linux'
         run: |
           sudo apt-get update
           # libunwind-dev is named because the image ships libunwind-14-dev, and apt
@@ -48,12 +48,26 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
+      - name: Install the Android signing key
+        if: matrix.platform == 'apk'
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEY_PROPERTIES: ${{ secrets.ANDROID_KEY_PROPERTIES }}
+        run: |
+          # Without them Gradle would quietly sign with the debug key.
+          : "${KEYSTORE:?missing secret}" "${KEY_PROPERTIES:?missing secret}"
+          printf %s "$KEYSTORE" | base64 -d > android/app/gwent-go-release.jks
+          printf '%s\n' "$KEY_PROPERTIES" > android/key.properties
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
       - run: flutter build ${{ matrix.platform }} --release
       - name: Package
         run: |
           mkdir dist
-          name="gwent-go-${GITHUB_REF_NAME//\//-}-${{ matrix.platform }}-x64"
-          if [ "$RUNNER_OS" = Windows ]; then
+          version="gwent-go-${GITHUB_REF_NAME//\//-}"
+          name="$version-${{ matrix.platform }}-x64"
+          if [ "${{ matrix.platform }}" = apk ]; then
+            mv build/app/outputs/flutter-apk/app-release.apk "dist/$version-android.apk"
+          elif [ "$RUNNER_OS" = Windows ]; then
             mv build/windows/x64/runner/Release "$name"
             # Ship the Visual C++ runtime so a clean Windows can start the app.
             cp /c/Windows/System32/{msvcp140,vcruntime140,vcruntime140_1}.dll "$name/"
