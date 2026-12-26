@@ -101,6 +101,15 @@ The Android and Linux application ids are `dev.nihmar.gwentgo`. The iOS and
 macOS runners still carry the generated `com.example` placeholders and
 should be updated if those platforms are ever enabled.
 
+### Releasing
+
+1. Set the new version in `pubspec.yaml` and in the `version` string of
+   `lib/l10n/app_en.arb`, then merge to `main`.
+2. Push a matching tag, for example `v0.1.0`. The *Release* workflow tests the
+   app, builds the Linux and Windows bundles and leaves them in a draft release.
+3. Build the APK where the keystore lives (`flutter build apk --release`), add it
+   with `gh release upload <tag> <apk>`, review the notes and publish the draft.
+
 ## Assets
 
 Card artwork and icon sprites are bundled under `assets/`. They originate from
