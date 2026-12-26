@@ -556,6 +556,36 @@ abstract class AppLocalizations {
   /// **'Could not start the match'**
   String get lobbyFailed;
 
+  /// No description provided for @lobbyFailedVersions.
+  ///
+  /// In en, this message translates to:
+  /// **'The two devices run different versions of the game.'**
+  String get lobbyFailedVersions;
+
+  /// No description provided for @lobbyFailedDeck.
+  ///
+  /// In en, this message translates to:
+  /// **'The host did not accept this deck.'**
+  String get lobbyFailedDeck;
+
+  /// No description provided for @lobbyFailedTimeout.
+  ///
+  /// In en, this message translates to:
+  /// **'The other device did not answer in time.'**
+  String get lobbyFailedTimeout;
+
+  /// No description provided for @lobbyFailedNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Check that both devices are on the same network and the match is still open.'**
+  String get lobbyFailedNetwork;
+
+  /// No description provided for @hostAddresses.
+  ///
+  /// In en, this message translates to:
+  /// **'Address for manual joining: {addresses}'**
+  String hostAddresses(String addresses);
+
   /// No description provided for @cancelHosting.
   ///
   /// In en, this message translates to:

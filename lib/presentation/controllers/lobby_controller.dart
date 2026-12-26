@@ -1,11 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
 import '../../core/models/player.dart';
 import '../../core/session/client_session.dart';
 import '../../core/session/host_session.dart';
-import '../../core/session/match_transport.dart';
 import '../../core/session/session_event.dart';
 import '../../platform/lan_discovery.dart';
 import '../../platform/tcp_match_transport.dart';
@@ -62,20 +62,38 @@ class LobbyController extends ChangeNotifier {
   List<DiscoveredHost> _hosts = const [];
   String? _failure;
 
+  ServerSocket? _server;
   LanAnnouncer? _announcer;
   LanBrowser? _browser;
   StreamSubscription<DiscoveredHost>? _browserSubscription;
-  MatchTransport? _transport;
   HostSession? _hostSession;
   ClientSession? _clientSession;
 
   /// Host last joined, so the guest can re-dial it after a disconnect.
   DiscoveredHost? _joinedHost;
+
+  /// Address the current guest plays from, so only that device can take over a
+  /// link the host still believes is alive.
+  String? _guestAddress;
+
+  /// Completes [hostMatch] once a guest is in or hosting stops.
+  Completer<void>? _hosting;
+
+  /// Bumped by every teardown, so an attempt that was cancelled while it was
+  /// waiting on the network notices and gives up quietly.
+  int _run = 0;
   bool _disposed = false;
+
+  /// Addresses a guest can type in while this device is hosting.
+  List<String> get addresses => _addresses;
+  List<String> _addresses = const [];
 
   LobbyRole get role => _role;
   LobbyStatus get status => _status;
   List<DiscoveredHost> get hosts => _hosts;
+
+  /// Why the lobby [LobbyStatus.failed]: a [SessionFailure] code, `timeout` or
+  /// `network`.
   String? get failure => _failure;
   HostSession? get hostSession => _hostSession;
   ClientSession? get clientSession => _clientSession;
@@ -91,13 +109,14 @@ class LobbyController extends ChangeNotifier {
   Future<bool> reconnectGuest() async {
     final host = _joinedHost;
     final session = _clientSession;
-    if (host == null || session == null || _disposed) return false;
+    if (host == null || session == null || session.isClosed) return false;
+    final run = _run;
     try {
-      final transport = await TcpMatchTransport.connect(
-        host.address,
-        port: host.matchPort,
-      ).timeout(connectTimeout);
-      _transport = transport;
+      final transport = await _dial(host);
+      if (run != _run) {
+        await transport.close();
+        return false;
+      }
       await session.reconnect(transport);
       return true;
     } on Object {
@@ -105,51 +124,103 @@ class LobbyController extends ChangeNotifier {
     }
   }
 
+  Future<TcpMatchTransport> _dial(DiscoveredHost host) =>
+      TcpMatchTransport.connect(
+        host.address,
+        port: host.matchPort,
+        timeout: connectTimeout,
+      );
+
   // ---------------------------------------------------------------------------
   // Hosting
   // ---------------------------------------------------------------------------
 
   /// Binds [matchPort], announces the match and waits for a guest.
   ///
-  /// Completes when the guest's session is up, or fails after
-  /// [connectTimeout].
+  /// Completes when the guest's session is up, hosting is cancelled or the port
+  /// cannot be bound. There is no deadline: the other player may take a while.
   Future<void> hostMatch(DeckDefinition deck) async {
-    await cancel();
+    await _teardown();
+    final run = _run;
     _role = LobbyRole.hosting;
     _setStatus(LobbyStatus.waitingForGuest);
     try {
       final server = await TcpMatchTransport.listen(port: matchPort);
-      _announcer = LanAnnouncer(
+      if (run != _run) {
+        await server.close();
+        return;
+      }
+      _server = server;
+      final hosting = _hosting = Completer<void>();
+      // The server outlives the first guest, so it can come back after a drop.
+      server.listen((socket) => unawaited(_admit(socket, deck)));
+      final announcer = _announcer = LanAnnouncer(
         name: name,
         matchPort: matchPort,
         port: discoveryPort,
         target: discoveryTarget,
       );
-      await _announcer!.start();
-
-      _transport = await TcpMatchTransport.accept(server).timeout(
-        connectTimeout,
-        onTimeout: () => throw TimeoutException('no guest joined'),
-      );
-      await _announcer?.stop();
-      _announcer = null;
-
-      final session = HostSession(
-        transport: _transport!,
-        hostSeat: 0,
-        hostDeck: deck,
-        opponentName: 'Guest',
-      );
-      final ready = session.events.firstWhere(
-        (event) => event is SessionStarted,
-      );
-      _hostSession = session;
-      await ready.timeout(connectTimeout);
-      if (_disposed) return;
-      _setStatus(LobbyStatus.ready);
-    } on Object catch (error) {
-      _fail(error);
+      await announcer.start();
+      final addresses = await localHostAddresses();
+      if (run == _run && !hosting.isCompleted) {
+        _addresses = addresses;
+        _notify();
+      }
+      await hosting.future;
+    } on Object {
+      if (run == _run) await _fail('network');
     }
+  }
+
+  /// Handles one incoming connection: the first valid guest starts the match,
+  /// later ones only replace that guest's broken link.
+  Future<void> _admit(Socket socket, DeckDefinition deck) async {
+    final String address;
+    final TcpMatchTransport link;
+    try {
+      address = socket.remoteAddress.address;
+      link = TcpMatchTransport(socket);
+    } on SocketException {
+      socket.destroy();
+      return;
+    }
+    final current = _hostSession;
+    if (current != null) {
+      final returning =
+          current.isReady &&
+          (!current.guestOnline || address == _guestAddress);
+      if (!returning) return link.close();
+      _guestAddress = address;
+      return current.rebind(link);
+    }
+
+    final session = _hostSession = HostSession(
+      transport: link,
+      hostSeat: 0,
+      hostDeck: deck,
+      opponentName: 'Guest',
+    );
+    _guestAddress = address;
+    var started = false;
+    try {
+      final outcome = await session.events
+          .firstWhere((event) => event is! SessionReady)
+          .timeout(connectTimeout);
+      started = outcome is SessionStarted;
+    } on Object {
+      // Timed out, or the session was closed by a teardown.
+    }
+    if (!identical(_hostSession, session)) return;
+    if (!started) {
+      // Not a usable guest (wrong version, bad deck, port scan): keep waiting.
+      _hostSession = null;
+      return session.close();
+    }
+    await _announcer?.stop();
+    _announcer = null;
+    if (!identical(_hostSession, session)) return;
+    _setStatus(LobbyStatus.ready);
+    _hosting?.complete();
   }
 
   // ---------------------------------------------------------------------------
@@ -158,19 +229,21 @@ class LobbyController extends ChangeNotifier {
 
   /// Watches the LAN for hosts until [cancel] or [joinMatch].
   Future<void> browse() async {
-    await cancel();
+    await _teardown();
+    final run = _run;
     _role = LobbyRole.joining;
     _setStatus(LobbyStatus.browsing);
     try {
       final browser = LanBrowser(port: discoveryPort);
       await browser.start();
+      if (run != _run) return await browser.close();
       _browser = browser;
       _browserSubscription = browser.hosts.listen((host) {
         _hosts = [..._hosts.where((seen) => seen.id != host.id), host];
         _notify();
       });
-    } on Object catch (error) {
-      _fail(error);
+    } on Object {
+      if (run == _run) await _fail('network');
     }
   }
 
@@ -180,33 +253,32 @@ class LobbyController extends ChangeNotifier {
   /// projection: a guest renders the host's state, so handing it a session that
   /// has a seat but no view would crash the game screen immediately.
   Future<void> joinMatch(DiscoveredHost host, DeckDefinition deck) async {
+    await _teardown();
+    final run = _run;
     _role = LobbyRole.joining;
     _setStatus(LobbyStatus.connecting);
     try {
-      await _browserSubscription?.cancel();
-      _browserSubscription = null;
-      await _browser?.close();
-      _browser = null;
-
-      _transport = await TcpMatchTransport.connect(
-        host.address,
-        port: host.matchPort,
-      ).timeout(connectTimeout);
-      final session = ClientSession(transport: _transport!, deck: deck);
+      final transport = await _dial(host);
+      if (run != _run) return await transport.close();
+      final session = ClientSession(transport: transport, deck: deck);
       _clientSession = session;
       _joinedHost = host;
-      // Subscribe before connecting: both messages can arrive at any time.
-      final ready = session.events.firstWhere((event) => event is SessionReady);
-      final firstView = session.events.firstWhere(
-        (event) => event is SessionViewUpdated,
-      );
+      // Subscribe before connecting: the answer can arrive at any time. The
+      // first view implies the seat, which the host assigns before it.
+      final outcome = session.events
+          .firstWhere(
+            (event) => event is SessionViewUpdated || event is SessionFailed,
+          )
+          .timeout(connectTimeout);
       session.connect();
-      await ready.timeout(connectTimeout);
-      await firstView.timeout(connectTimeout);
-      if (_disposed) return;
+      final event = await outcome;
+      if (run != _run) return;
+      if (event is SessionFailed) return await _fail(event.code);
       _setStatus(LobbyStatus.ready);
-    } on Object catch (error) {
-      _fail(error);
+    } on TimeoutException {
+      if (run == _run) await _fail('timeout');
+    } on Object {
+      if (run == _run) await _fail('network');
     }
   }
 
@@ -227,29 +299,48 @@ class LobbyController extends ChangeNotifier {
 
   /// Stops announcing, browsing and any session.
   Future<void> cancel() async {
-    _role = LobbyRole.idle;
-    _hosts = const [];
-    _failure = null;
-    await _announcer?.stop();
-    _announcer = null;
-    await _browserSubscription?.cancel();
-    _browserSubscription = null;
-    await _browser?.close();
-    _browser = null;
-    await _hostSession?.close();
-    _hostSession = null;
-    await _clientSession?.close();
-    _clientSession = null;
-    await _transport?.close();
-    _transport = null;
+    await _teardown();
     _setStatus(LobbyStatus.idle);
   }
 
-  void _fail(Object error) {
-    _failure = error is TimeoutException
-        ? 'timeout'
-        : error.toString();
+  Future<void> _fail(String code) async {
+    await _teardown();
+    _failure = code;
     _setStatus(LobbyStatus.failed);
+  }
+
+  /// Releases every resource. The fields are cleared before anything is
+  /// awaited, so whatever runs meanwhile already sees a clean lobby.
+  Future<void> _teardown() async {
+    _run++;
+    final server = _server;
+    final announcer = _announcer;
+    final browser = _browser;
+    final browserSubscription = _browserSubscription;
+    final hostSession = _hostSession;
+    final clientSession = _clientSession;
+    final hosting = _hosting;
+    _server = null;
+    _announcer = null;
+    _browser = null;
+    _browserSubscription = null;
+    _hostSession = null;
+    _clientSession = null;
+    _hosting = null;
+    _joinedHost = null;
+    _guestAddress = null;
+    _role = LobbyRole.idle;
+    _hosts = const [];
+    _addresses = const [];
+    _failure = null;
+    if (hosting != null && !hosting.isCompleted) hosting.complete();
+    await announcer?.stop();
+    await browserSubscription?.cancel();
+    await browser?.close();
+    await server?.close();
+    // The sessions own their transports.
+    await hostSession?.close();
+    await clientSession?.close();
   }
 
   void _setStatus(LobbyStatus status) {
@@ -264,16 +355,7 @@ class LobbyController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    unawaited(_closeQuietly());
+    unawaited(_teardown());
     super.dispose();
-  }
-
-  Future<void> _closeQuietly() async {
-    await _announcer?.stop();
-    await _browserSubscription?.cancel();
-    await _browser?.close();
-    await _transport?.close();
-    await _hostSession?.close();
-    await _clientSession?.close();
   }
 }

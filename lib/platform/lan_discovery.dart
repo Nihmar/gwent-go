@@ -55,24 +55,29 @@ bool isVirtualInterface(String name) {
 /// Over Wi-Fi the limited broadcast `255.255.255.255` is dropped by some access
 /// points while the directed one gets through (and vice versa), so the announcer
 /// sends to both. Best-effort: a failure just leaves the limited broadcast.
-Future<List<String>> localBroadcastTargets() async {
-  final targets = <String>[];
+Future<List<String>> localBroadcastTargets() async => {
+  for (final address in await _localAddresses())
+    ?directedBroadcast(address, address.prefixLength),
+}.toList();
+
+/// This device's own LAN addresses, for a guest that has to type one in.
+Future<List<String>> localHostAddresses() async => [
+  for (final address in await _localAddresses()) address.address,
+];
+
+Future<List<InterfaceAddress>> _localAddresses() async {
   try {
     final interfaces = await NetworkInterface.list(
       type: InternetAddressType.IPv4,
       includeLoopback: false,
     );
-    for (final interface in interfaces) {
-      if (isVirtualInterface(interface.name)) continue;
-      for (final address in interface.addresses) {
-        final target = directedBroadcast(address, address.prefixLength);
-        if (target != null && !targets.contains(target)) targets.add(target);
-      }
-    }
+    return [
+      for (final interface in interfaces)
+        if (!isVirtualInterface(interface.name)) ...interface.addresses,
+    ];
   } on SocketException {
-    // Nothing to add.
+    return const [];
   }
-  return targets;
 }
 
 /// Announces a hosted match to the local network until [stop] is called.
@@ -115,6 +120,8 @@ class LanAnnouncer {
     socket.broadcastEnabled = true;
     _socket = socket;
     _extraTargets = await targets();
+    // Stopped while the interfaces were being listed.
+    if (_socket == null) return;
     _send();
     _timer = Timer.periodic(interval, (_) => _send());
   }
@@ -190,7 +197,8 @@ class LanBrowser {
 
     final address = datagram.address.address;
     final matchPort = decoded['port'];
-    if (matchPort is! int) return;
+    if (matchPort is! int || matchPort <= 0 || matchPort > 0xFFFF) return;
+    final name = decoded['name'];
 
     // A host that announces on several interfaces is one host: keep the first
     // address seen for it instead of listing it once per datagram.
@@ -198,7 +206,7 @@ class LanBrowser {
     _hosts.add(
       DiscoveredHost(
         id: id,
-        name: decoded['name'] as String? ?? address,
+        name: name is String ? name : address,
         address: address,
         matchPort: matchPort,
       ),

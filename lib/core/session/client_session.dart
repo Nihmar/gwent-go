@@ -46,6 +46,9 @@ class ClientSession {
 
   bool get isReady => _seat != null;
 
+  /// True once the session ended for good and cannot [reconnect] any more.
+  bool get isClosed => _events.isClosed;
+
   /// Attaches a new link after a disconnect and handshakes again.
   ///
   /// The host answers with a fresh projection, so the guest can resume without
@@ -61,9 +64,16 @@ class ClientSession {
   void _listen(MatchTransport link) {
     _subscription = link.incoming.listen(
       _onMessage,
-      onDone: () => _fail(SessionFailure.closed),
-      onError: (_) => _fail(SessionFailure.closed),
+      onDone: _onLinkLost,
+      onError: (_) => _onLinkLost(),
     );
+  }
+
+  /// A dropped link only ends the session before the handshake; afterwards the
+  /// host keeps the match, so the guest may [reconnect].
+  void _onLinkLost() {
+    if (_seat == null) return _fail(SessionFailure.closed);
+    if (!_events.isClosed) _events.add(const SessionPeerLost());
   }
 
   /// Starts the handshake; the host answers with a seat or a rejection.
@@ -104,6 +114,7 @@ class ClientSession {
   // ---------------------------------------------------------------------------
 
   void _onMessage(Map<String, Object?> message) {
+    if (_events.isClosed) return;
     switch (message['type']) {
       case SessionMessage.welcome:
         _handleWelcome(message);
@@ -116,12 +127,11 @@ class ClientSession {
           _events.add(SessionViewUpdated(_view!));
         }
       case SessionMessage.rejected:
-        final reason = CommandCodec.rejectionFromName(
-          message['reason'] as String?,
-        );
+        final reason = CommandCodec.rejectionFromName(message['reason']);
         if (reason != null) _events.add(SessionCommandRejected(reason));
       case SessionMessage.reject:
-        _fail(message['reason'] as String? ?? SessionFailure.protocol);
+        final reason = message['reason'];
+        _fail(reason is String ? reason : SessionFailure.protocol);
       case SessionMessage.bye:
         _fail(SessionFailure.closed);
       default:

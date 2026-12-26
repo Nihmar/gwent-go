@@ -8,11 +8,11 @@ import '../core/session/match_transport.dart';
 ///
 /// TCP already guarantees ordering and delivery, so the session layer only
 /// needs one JSON object per line. The same class serves both ends: [connect]
-/// for the guest and [accept] for the host accepting one guest.
+/// for the guest, and the host wraps each socket its [listen] server accepts.
 ///
 /// This is platform code; the core only knows [MatchTransport].
 class TcpMatchTransport implements MatchTransport {
-  TcpMatchTransport._(this._socket) {
+  TcpMatchTransport(this._socket) {
     _socket.setOption(SocketOption.tcpNoDelay, true);
     // Write errors on a socket whose peer vanished surface on `done`; they are
     // expected when a peer disappears and must not become uncaught errors.
@@ -45,17 +45,9 @@ class TcpMatchTransport implements MatchTransport {
   static Future<TcpMatchTransport> connect(
     String host, {
     int port = defaultPort,
-  }) async => TcpMatchTransport._(await Socket.connect(host, port));
-
-  /// Waits for the first guest on a bound [server] and closes it afterwards,
-  /// since a match is one against one.
-  static Future<TcpMatchTransport> accept(ServerSocket server) async {
-    try {
-      return TcpMatchTransport._(await server.first);
-    } finally {
-      await server.close();
-    }
-  }
+    Duration? timeout,
+  }) async =>
+      TcpMatchTransport(await Socket.connect(host, port, timeout: timeout));
 
   /// Binds [port] so a guest can connect; returns the listening socket.
   static Future<ServerSocket> listen({int port = defaultPort}) =>
@@ -74,8 +66,14 @@ class TcpMatchTransport implements MatchTransport {
 
   void _onLine(String line) {
     if (line.trim().isEmpty) return;
-    final decoded = jsonDecode(line);
-    if (decoded is Map) _incoming.add(decoded.cast<String, Object?>());
+    if (_incoming.isClosed) return;
+    try {
+      final decoded = jsonDecode(line);
+      if (decoded is Map) _incoming.add(decoded.cast<String, Object?>());
+    } on FormatException {
+      // Whoever is on the other end does not speak the protocol.
+      unawaited(close());
+    }
   }
 
   void _closeIncoming() {
@@ -84,7 +82,14 @@ class TcpMatchTransport implements MatchTransport {
 
   @override
   Future<void> close() async {
+    if (_closed) return;
     _closed = true;
+    try {
+      // Destroying the socket drops unsent data, such as the final `bye`.
+      await _socket.flush().timeout(const Duration(seconds: 1));
+    } on Object {
+      // The peer is already gone.
+    }
     await _subscription.cancel();
     _socket.destroy();
     _closeIncoming();

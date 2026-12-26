@@ -87,6 +87,18 @@
   "joinAddress": "Host address",
   "noHostsFound": "No match found on this network",
   "lobbyFailed": "Could not start the match",
+  "lobbyFailedVersions": "The two devices run different versions of the game.",
+  "lobbyFailedDeck": "The host did not accept this deck.",
+  "lobbyFailedTimeout": "The other device did not answer in time.",
+  "lobbyFailedNetwork": "Check that both devices are on the same network and the match is still open.",
+  "hostAddresses": "Address for manual joining: {addresses}",
+  "@hostAddresses": {
+    "placeholders": {
+      "addresses": {
+        "type": "String"
+      }
+    }
+  },
   "cancelHosting": "Stop hosting",
   "playerSeat": "Player {seat}",
   "@playerSeat": {

@@ -247,6 +247,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lobbyFailed => 'Could not start the match';
 
   @override
+  String get lobbyFailedVersions =>
+      'The two devices run different versions of the game.';
+
+  @override
+  String get lobbyFailedDeck => 'The host did not accept this deck.';
+
+  @override
+  String get lobbyFailedTimeout => 'The other device did not answer in time.';
+
+  @override
+  String get lobbyFailedNetwork =>
+      'Check that both devices are on the same network and the match is still open.';
+
+  @override
+  String hostAddresses(String addresses) {
+    return 'Address for manual joining: $addresses';
+  }
+
+  @override
   String get cancelHosting => 'Stop hosting';
 
   @override
