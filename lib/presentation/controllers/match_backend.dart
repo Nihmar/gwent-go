@@ -10,6 +10,7 @@ import '../../core/rules/game_engine.dart';
 import '../../core/rules/game_event.dart';
 import '../../core/rules/game_projection.dart';
 import '../../core/session/client_session.dart';
+import '../../core/session/host_session.dart';
 import '../../core/session/session_event.dart';
 
 /// What the game controller needs from whoever owns the match.
@@ -17,7 +18,7 @@ import '../../core/session/session_event.dart';
 /// Two implementations exist: [EngineBackend] for a match this client owns
 /// (single player or hotseat) and [SessionBackend] for a guest that renders the
 /// host's projections and forwards commands.
-abstract interface class MatchBackend {
+abstract class MatchBackend {
   /// State the widgets render.
   GameState get state;
 
@@ -47,20 +48,30 @@ abstract interface class MatchBackend {
   List<CardInstance> mulliganDiscards(PlayerState player);
 
   /// Whether [card] may be played by [player] right now.
-  bool canPlayCard(int player, CardInstance card);
+  bool canPlayCard(int player, CardInstance card) =>
+      GameEngine.canPlayCardIn(state, player, card);
 
-  bool redraw(int player, CardInstance card);
+  bool redraw(int player, CardInstance card) =>
+      apply(RedrawCommand(player: player, cardUid: card.uid)).accepted;
 
-  bool finishMulligan(int player);
+  bool finishMulligan(int player) =>
+      apply(FinishMulliganCommand(player)).accepted;
 
   bool playCard(
     int player,
     CardInstance card, {
     CardRow? targetRow,
     CardInstance? target,
-  });
+  }) => apply(
+    PlayCardCommand(
+      player: player,
+      cardUid: card.uid,
+      targetRow: targetRow,
+      targetUid: target?.uid,
+    ),
+  ).accepted;
 
-  void pass(int player);
+  void pass(int player) => apply(PassCommand(player));
 
   bool activateLeader(
     int player, {
@@ -68,33 +79,49 @@ abstract interface class MatchBackend {
     CardInstance? target,
     List<CardInstance>? discard,
     CardInstance? deckPick,
-  });
+  }) => apply(
+    ActivateLeaderCommand(
+      player: player,
+      targetRow: targetRow,
+      targetUid: target?.uid,
+      discardUids: [for (final card in discard ?? const []) card.uid],
+      deckPickUid: deckPick?.uid,
+    ),
+  ).accepted;
 
   void dispose();
 }
 
 /// Backend backed by the local rules engine.
-class EngineBackend implements MatchBackend {
-  EngineBackend(this.engine, {Stream<SessionEvent>? peerEvents}) {
-    _peerEvents = peerEvents?.listen(_onPeerEvent);
+class EngineBackend extends MatchBackend {
+  EngineBackend(this.engine) : _submit = engine.apply;
+
+  /// Backend for the host of a LAN match.
+  ///
+  /// Commands go through [session] rather than straight to its engine, because
+  /// the session is what sends the guest a fresh view after each one.
+  EngineBackend.host(HostSession session)
+    : engine = session.engine!,
+      _submit = session.submit,
+      _opponentOnline = session.guestOnline {
+    _peerEvents = session.events.listen(_onPeerEvent);
   }
 
   final GameEngine engine;
+  final CommandResult Function(GameCommand command) _submit;
 
   StreamSubscription<SessionEvent>? _peerEvents;
   VoidCallback? _onPeerChanged;
   bool _opponentOnline = true;
 
-  /// The host is authoritative but still needs to know when its guest goes
-  /// away, so the board can say so instead of looking frozen.
+  /// Follows the guest: its moves change the shared engine, and its absence
+  /// has to be shown so the board does not just look frozen.
   void _onPeerEvent(SessionEvent event) {
-    final online = switch (event) {
-      SessionPeerLost() => false,
-      SessionViewUpdated() => true,
+    _opponentOnline = switch (event) {
+      SessionPeerLost() || SessionFailed() => false,
+      SessionReady() => true,
       _ => _opponentOnline,
     };
-    if (online == _opponentOnline) return;
-    _opponentOnline = online;
     _onPeerChanged?.call();
   }
 
@@ -114,7 +141,7 @@ class EngineBackend implements MatchBackend {
   void startMatch() => engine.startMatch();
 
   @override
-  CommandResult apply(GameCommand command) => engine.apply(command);
+  CommandResult apply(GameCommand command) => _submit(command);
 
   @override
   List<GameEvent> takeEvents() => engine.takeEvents();
@@ -127,47 +154,6 @@ class EngineBackend implements MatchBackend {
       engine.mulliganDiscards(player);
 
   @override
-  bool canPlayCard(int player, CardInstance card) =>
-      engine.canPlayCard(player, card);
-
-  @override
-  bool redraw(int player, CardInstance card) => engine.redraw(player, card);
-
-  @override
-  bool finishMulligan(int player) => engine.finishMulligan(player);
-
-  @override
-  bool playCard(
-    int player,
-    CardInstance card, {
-    CardRow? targetRow,
-    CardInstance? target,
-  }) => engine.playCard(
-    player,
-    card,
-    targetRow: targetRow,
-    target: target,
-  );
-
-  @override
-  void pass(int player) => engine.pass(player);
-
-  @override
-  bool activateLeader(
-    int player, {
-    CardRow? targetRow,
-    CardInstance? target,
-    List<CardInstance>? discard,
-    CardInstance? deckPick,
-  }) => engine.activateLeader(
-    player,
-    targetRow: targetRow,
-    target: target,
-    discard: discard,
-    deckPick: deckPick,
-  );
-
-  @override
   void dispose() {
     _peerEvents?.cancel();
     _peerEvents = null;
@@ -175,7 +161,7 @@ class EngineBackend implements MatchBackend {
 }
 
 /// Backend backed by a session client: the peer owns the rules.
-class SessionBackend implements MatchBackend {
+class SessionBackend extends MatchBackend {
   SessionBackend(this.session, {required this.localSeat}) {
     _subscription = session.events.listen((event) {
       switch (event) {
@@ -185,8 +171,7 @@ class SessionBackend implements MatchBackend {
           _state = null;
           if (!_opponentOnline) _opponentOnline = true;
           onChanged?.call();
-        // The guest sees a lost host as a failed session: the link is gone
-        // and only a reconnect can bring it back.
+        // Only a reconnect can bring the host back.
         case SessionPeerLost() || SessionFailed():
           if (_opponentOnline) {
             _opponentOnline = false;
@@ -246,59 +231,6 @@ class SessionBackend implements MatchBackend {
 
   @override
   List<CardInstance> mulliganDiscards(PlayerState player) => const [];
-
-  @override
-  bool redraw(int player, CardInstance card) =>
-      apply(RedrawCommand(player: player, cardUid: card.uid)).accepted;
-
-  @override
-  bool finishMulligan(int player) =>
-      apply(FinishMulliganCommand(player)).accepted;
-
-  @override
-  bool playCard(
-    int player,
-    CardInstance card, {
-    CardRow? targetRow,
-    CardInstance? target,
-  }) => apply(
-    PlayCardCommand(
-      player: player,
-      cardUid: card.uid,
-      targetRow: targetRow,
-      targetUid: target?.uid,
-    ),
-  ).accepted;
-
-  @override
-  void pass(int player) => apply(PassCommand(player));
-
-  @override
-  bool activateLeader(
-    int player, {
-    CardRow? targetRow,
-    CardInstance? target,
-    List<CardInstance>? discard,
-    CardInstance? deckPick,
-  }) => apply(
-    ActivateLeaderCommand(
-      player: player,
-      targetRow: targetRow,
-      targetUid: target?.uid,
-      discardUids: [for (final card in discard ?? const []) card.uid],
-      deckPickUid: deckPick?.uid,
-    ),
-  ).accepted;
-
-  @override
-  bool canPlayCard(int player, CardInstance card) {
-    final current = state;
-    if (current.phase != GamePhase.playing) return false;
-    if (current.currentPlayer != player) return false;
-    final owner = current.players[player];
-    if (owner.passed) return false;
-    return owner.hand.any((candidate) => candidate.uid == card.uid);
-  }
 
   @override
   void dispose() {

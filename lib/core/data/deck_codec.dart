@@ -27,15 +27,17 @@ DeckDefinition? deckFromJson(Map<String, Object?> json) {
   final rawCards = json['cards'];
   if (rawCards is Map) {
     rawCards.forEach((id, count) {
-      if (id is! String || count is! int) return;
+      if (id is! String || count is! int || count <= 0) return;
       if (CardRepository.maybeById(id) == null) return;
       counts[id] = count;
     });
   }
   if (counts.isEmpty) return null;
+  final id = json['id'];
+  final name = json['name'];
   return DeckDefinition(
-    id: json['id'] as String? ?? 'custom_${faction.name}',
-    name: json['name'] as String? ?? 'Custom deck',
+    id: id is String ? id : 'custom_${faction.name}',
+    name: name is String ? name : 'Custom deck',
     faction: faction,
     leader: leader,
     cardCounts: counts,

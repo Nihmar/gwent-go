@@ -47,19 +47,19 @@ abstract final class CommandCodec {
         return PlayCardCommand(
           player: player,
           cardUid: card,
-          targetRow: rowFromName(json['row'] as String?),
-          targetUid: json['target'] as int?,
+          targetRow: rowFromName(json['row']),
+          targetUid: _uid(json['target']),
         );
       case 'leader':
         return ActivateLeaderCommand(
           player: player,
-          targetRow: rowFromName(json['row'] as String?),
-          targetUid: json['target'] as int?,
-          discardUids: [
-            for (final uid in (json['discard'] as List? ?? const []))
-              if (uid is int) uid,
-          ],
-          deckPickUid: json['deckPick'] as int?,
+          targetRow: rowFromName(json['row']),
+          targetUid: _uid(json['target']),
+          discardUids: switch (json['discard']) {
+            final List<Object?> uids => uids.whereType<int>().toList(),
+            _ => const [],
+          },
+          deckPickUid: _uid(json['deckPick']),
         );
       case 'pass':
         return PassCommand(player);
@@ -78,8 +78,9 @@ abstract final class CommandCodec {
     }
   }
 
-  static CardRow? rowFromName(String? name) {
-    if (name == null) return null;
+  static int? _uid(Object? value) => value is int ? value : null;
+
+  static CardRow? rowFromName(Object? name) {
     for (final row in CardRow.values) {
       if (row.name == name) return row;
     }
@@ -87,8 +88,7 @@ abstract final class CommandCodec {
   }
 
   /// Resolves a rejection name sent by the peer.
-  static CommandRejection? rejectionFromName(String? name) {
-    if (name == null) return null;
+  static CommandRejection? rejectionFromName(Object? name) {
     for (final reason in CommandRejection.values) {
       if (reason.name == name) return reason;
     }

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gwent_go/core/data/card_repository.dart';
+import 'package:gwent_go/core/data/match_versions.dart';
 import 'package:gwent_go/core/models/card.dart';
 import 'package:gwent_go/core/models/game_state.dart';
 import 'package:gwent_go/core/rules/game_command.dart';
@@ -167,5 +168,43 @@ void main() {
     );
     expect(host.isReady, isFalse);
     await host.close();
+  });
+
+  test('the host refuses an illegal guest deck', () async {
+    final events = <SessionEvent>[];
+    host.events.listen(events.add);
+    guestSide
+      ..send({
+        'type': SessionMessage.hello,
+        'protocol': MatchVersions.protocolVersion,
+        'catalog': MatchVersions.catalogHash,
+        'rules': MatchVersions.rulesVersion,
+      })
+      ..send({
+        'type': SessionMessage.deck,
+        'deck': {
+          'faction': 'realms',
+          'leader': 'foltest_gold',
+          'cards': {'geralt': 30, 'ciri': -5},
+        },
+      });
+    await settle();
+    expect(
+      events.whereType<SessionFailed>().single.code,
+      SessionFailure.deck,
+    );
+    expect(host.isReady, isFalse);
+  });
+
+  test('malformed command fields are ignored, not thrown', () {
+    final command = CommandCodec.decode({
+      'type': 'leader',
+      'player': 1,
+      'row': 3,
+      'target': 'x',
+      'discard': 'y',
+      'deckPick': [],
+    });
+    expect(command, isA<ActivateLeaderCommand>());
   });
 }

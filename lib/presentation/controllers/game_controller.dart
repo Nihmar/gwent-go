@@ -87,12 +87,11 @@ class GameController extends ChangeNotifier {
   /// The engine comes from [session]; the other seat is a remote human, so no
   /// AI is driven.
   factory GameController.host(HostSession session, {int localSeat = 0}) {
-    final engine = session.engine;
-    if (engine == null) {
+    if (session.engine == null) {
       throw StateError('the host session has not started a match yet');
     }
     return GameController._(
-      EngineBackend(engine, peerEvents: session.events),
+      EngineBackend.host(session),
       localSeat: localSeat,
       driveOpponent: false,
     );
@@ -128,9 +127,7 @@ class GameController extends ChangeNotifier {
        difficulty = _backend.state.players[localSeat].difficulty {
     _ai = createAi(difficulty);
     final engine = _backend is EngineBackend ? _backend.engine : null;
-    _backend.onChanged = () {
-      if (!_disposed) notifyListeners();
-    };
+    _backend.onChanged = _onPeerChange;
     // The engine is seat agnostic; the presentation marks which seats humans
     // control. In hotseat play both of them are.
     if (hotseat) {
@@ -256,6 +253,29 @@ class GameController extends ChangeNotifier {
     final current = state.currentPlayer;
     if (current == _localSeat || state.players[current].passed) return;
     _pendingSeat = current;
+  }
+
+  /// The other side of a LAN match moved, left or came back.
+  void _onPeerChange() {
+    if (_disposed) return;
+    _drainEvents();
+    if (!_backend.isAuthoritative) _rebindSelection();
+    notifyListeners();
+  }
+
+  /// Every projection carries new card instances, so a guest's selection has to
+  /// follow its cards by id.
+  void _rebindSelection() {
+    CardInstance? current(CardInstance card) =>
+        human.hand.where((c) => c.uid == card.uid).firstOrNull;
+    final picks = redrawPicks.map(current).nonNulls.toList();
+    redrawPicks
+      ..clear()
+      ..addAll(picks);
+    final selected = selectedCard;
+    if (selected == null) return;
+    selectedCard = current(selected);
+    if (selectedCard == null) pendingChoice = null;
   }
 
   /// Starts the match and enters the mulligan phase.

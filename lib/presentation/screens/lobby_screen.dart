@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../core/models/player.dart';
+import '../../core/rules/deck_validator.dart';
+import '../../core/session/session_event.dart';
 import '../controllers/game_controller.dart';
 import '../controllers/lobby_controller.dart';
 import '../controllers/settings_controller.dart';
@@ -56,7 +58,18 @@ class _LobbyScreenState extends State<LobbyScreen> {
     if (_lobby.isReady) _openMatch();
   }
 
-  void _openMatch() {
+  /// A failed attempt can be retried right away.
+  bool get _canStart =>
+      _deckIssues.isEmpty &&
+      (_lobby.status == LobbyStatus.idle ||
+          _lobby.status == LobbyStatus.failed);
+
+  List<DeckIssue> get _deckIssues => DeckValidator.validate(
+    _deck,
+    collection: widget.settings.collection,
+  ).issues;
+
+  Future<void> _openMatch() async {
     if (_openedMatch) return;
     final host = _lobby.hostSession;
     final client = _lobby.clientSession;
@@ -67,7 +80,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
         : null;
     if (controller == null) return;
     _openedMatch = true;
-    Navigator.of(context).push(
+    await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => GameScreen(
           controller: controller,
@@ -76,6 +89,9 @@ class _LobbyScreenState extends State<LobbyScreen> {
         ),
       ),
     );
+    // Back in the lobby: release the finished match so a new one can start.
+    _openedMatch = false;
+    if (mounted) await _lobby.cancel();
   }
 
   @override
@@ -125,23 +141,28 @@ class _LobbyScreenState extends State<LobbyScreen> {
         ] else
           const Icon(Icons.error_outline, color: GwentColors.error),
         Expanded(
-          child: Text(
-            text,
-            style: TextStyle(
-              color: _lobby.status == LobbyStatus.failed
-                  ? GwentColors.error
-                  : GwentColors.onSurface,
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                text,
+                style: TextStyle(
+                  color: _lobby.status == LobbyStatus.failed
+                      ? GwentColors.error
+                      : GwentColors.onSurface,
+                ),
+              ),
+              if (_statusDetail(context) case final detail?)
+                SelectableText(
+                  detail,
+                  style: const TextStyle(
+                    color: GwentColors.onSurfaceVariant,
+                    fontSize: 12,
+                  ),
+                ),
+            ],
           ),
         ),
-        if (_lobby.failure != null)
-          Text(
-            _lobby.failure!,
-            style: const TextStyle(
-              color: GwentColors.onSurfaceVariant,
-              fontSize: 12,
-            ),
-          ),
         if (progress)
           TextButton(
             onPressed: _lobby.cancel,
@@ -149,6 +170,20 @@ class _LobbyScreenState extends State<LobbyScreen> {
           ),
       ],
     );
+  }
+
+  String? _statusDetail(BuildContext context) {
+    final strings = context.strings;
+    if (_lobby.addresses.isNotEmpty) {
+      return strings.hostAddresses(_lobby.addresses.join(', '));
+    }
+    return switch (_lobby.failure) {
+      null => null,
+      SessionFailure.versions => strings.lobbyFailedVersions,
+      SessionFailure.deck => strings.lobbyFailedDeck,
+      'timeout' => strings.lobbyFailedTimeout,
+      _ => strings.lobbyFailedNetwork,
+    };
   }
 
   Widget _hostSection(BuildContext context) {
@@ -165,11 +200,14 @@ class _LobbyScreenState extends State<LobbyScreen> {
             fontSize: 12.5,
           ),
         ),
+        for (final issue in _deckIssues)
+          Text(
+            strings.deckIssueMessage(issue),
+            style: const TextStyle(color: GwentColors.error, fontSize: 12.5),
+          ),
         const SizedBox(height: 12),
         FilledButton.icon(
-          onPressed: _lobby.status == LobbyStatus.idle
-              ? () => _lobby.hostMatch(_deck)
-              : null,
+          onPressed: _canStart ? () => _lobby.hostMatch(_deck) : null,
           icon: const Icon(Icons.wifi_tethering),
           label: Text(strings.hostMatch),
         ),
@@ -192,9 +230,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
         Text(strings.joinMatch, style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 12),
         FilledButton.tonalIcon(
-          onPressed: _lobby.status == LobbyStatus.idle
-              ? () => _lobby.browse()
-              : null,
+          onPressed: _canStart ? _lobby.browse : null,
           icon: const Icon(Icons.search),
           label: Text(strings.searchingHosts),
         ),
@@ -232,11 +268,13 @@ class _LobbyScreenState extends State<LobbyScreen> {
         ),
         const SizedBox(height: 10),
         OutlinedButton(
-          onPressed: () {
-            final address = _address.text.trim();
-            if (address.isEmpty) return;
-            _lobby.joinAddress(address, _deck);
-          },
+          onPressed: _canStart || _lobby.status == LobbyStatus.browsing
+              ? () {
+                  final address = _address.text.trim();
+                  if (address.isEmpty) return;
+                  _lobby.joinAddress(address, _deck);
+                }
+              : null,
           child: Text(strings.joinMatch),
         ),
       ],

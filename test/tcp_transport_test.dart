@@ -17,7 +17,7 @@ void main() {
         '127.0.0.1',
         port: server.port,
       );
-      final host = await TcpMatchTransport.accept(server);
+      final host = TcpMatchTransport(await server.first);
       final guest = await connecting;
 
       final fromGuest = host.incoming.first;
@@ -39,7 +39,7 @@ void main() {
         '127.0.0.1',
         port: server.port,
       );
-      final hostSide = await TcpMatchTransport.accept(server);
+      final hostSide = TcpMatchTransport(await server.first);
       final guestSide = await connecting;
 
       final decks = CardRepository.defaultDecks();
@@ -76,7 +76,7 @@ void main() {
         '127.0.0.1',
         port: server.port,
       );
-      final host = await TcpMatchTransport.accept(server);
+      final host = TcpMatchTransport(await server.first);
       final guest = await connecting;
 
       final done = host.incoming.drain<void>();

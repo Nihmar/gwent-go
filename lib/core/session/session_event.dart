@@ -26,7 +26,8 @@ sealed class SessionEvent {
   const SessionEvent();
 }
 
-/// The handshake completed and this client's seat is known.
+/// The handshake completed and the guest's seat is known. The host raises it
+/// again whenever a returning guest completes a new handshake.
 class SessionReady extends SessionEvent {
   const SessionReady(this.seat);
 
@@ -38,7 +39,7 @@ class SessionStarted extends SessionEvent {
   const SessionStarted();
 }
 
-/// A fresh projection arrived (client side).
+/// A fresh projection arrived (client side) or was sent (host side).
 class SessionViewUpdated extends SessionEvent {
   const SessionViewUpdated(this.view);
 
