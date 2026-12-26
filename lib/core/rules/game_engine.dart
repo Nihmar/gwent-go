@@ -258,12 +258,14 @@ class GameEngine {
       final candidates = player.graveyard.where((c) => c.isUnit).toList();
       if (candidates.isNotEmpty) {
         _random.shuffle(candidates);
-        for (final card in candidates.take(2)) {
-          player.graveyard.remove(card);
-          _abilities.insertSorted(
-            _abilities.rowForCard(card, player.index),
-            card,
-          );
+        final revived = candidates.take(2).toList();
+        // Leave the graveyard together, so a revived Medic cannot pick the
+        // other one, then resolve their abilities like any placed card.
+        revived.forEach(player.graveyard.remove);
+        for (final card in revived) {
+          final row = _abilities.rowForCard(card, player.index);
+          _abilities.insertSorted(row, card);
+          _abilities.resolvePlaced(player, card, row);
         }
         _emit(
           AbilityTriggered(player: player.index, ability: 'skellige_revive'),
@@ -316,9 +318,9 @@ class GameEngine {
     _applyFactionRoundEnd();
     _clearBoard();
     for (final player in state.players) {
-      if (winner != null && player.index != winner && !player.isOutOfGems) {
-        player.roundsLost++;
-      }
+      // Only the winner keeps its gem: a drawn round costs both players one,
+      // which is also what bounds a match to three rounds.
+      if (player.index != winner && !player.isOutOfGems) player.roundsLost++;
       player.passed = false;
       player.isWinning = false;
     }
@@ -350,19 +352,16 @@ class GameEngine {
   }
 
   void _clearBoard() {
+    // Snapshot first: an Avenger leaving now summons its replacement, which
+    // must stay on the board for the next round.
+    final leaving = [
+      for (final row in state.rows) ...[
+        ...row.cards.where((card) => !card.noRemove),
+        ?row.special,
+      ],
+    ];
+    leaving.forEach(_abilities.toGrave);
     for (final row in state.rows) {
-      for (final card in List.of(row.cards)) {
-        if (card.noRemove) continue;
-        row.cards.remove(card);
-        state.players[card.owner].graveyard.add(card);
-      }
-      final special = row.special;
-      if (special != null) {
-        row.special = null;
-        if (!special.temporary) {
-          state.players[special.owner].graveyard.add(special);
-        }
-      }
       row.weather = false;
     }
     _abilities.clearWeatherCards();
@@ -522,11 +521,12 @@ class GameEngine {
     if (player.passed) {
       return const CommandRejected(CommandRejection.playerPassed);
     }
+    if (state.currentPlayer != command.player) {
+      return const CommandRejected(CommandRejection.notYourTurn);
+    }
     player.passed = true;
     _emit(PlayerPassed(command.player));
-    if (state.currentPlayer == command.player) {
-      _endTurn();
-    }
+    _endTurn();
     return const CommandAccepted();
   }
 
@@ -594,14 +594,28 @@ class GameEngine {
   ///
   /// Used by the UI to dim unplayable cards; the real validation happens in
   /// [_applyPlayCard].
-  bool canPlayCard(int playerIndex, CardInstance card) {
+  bool canPlayCard(int playerIndex, CardInstance card) =>
+      canPlayCardIn(state, playerIndex, card);
+
+  /// [canPlayCard] for any [state], so a guest can check a projection too.
+  static bool canPlayCardIn(
+    GameState state,
+    int playerIndex,
+    CardInstance card,
+  ) {
     if (state.phase != GamePhase.playing) return false;
     if (state.currentPlayer != playerIndex) return false;
     final player = state.players[playerIndex];
-    if (player.passed || !player.hand.contains(card)) return false;
-    if (card.hasAbility(Ability.decoy)) {
-      return _abilities.decoyTargets(player).isNotEmpty;
+    if (player.passed || !player.hand.any((c) => c.uid == card.uid)) {
+      return false;
     }
+    final rows = state.rowsFor(playerIndex);
+    if (card.hasAbility(Ability.decoy)) {
+      return rows.any(
+        (row) => row.cards.any((c) => c.isUnit && c.owner == playerIndex),
+      );
+    }
+    if (card.usesRowSpecialSlot) return rows.any((row) => !row.hasSpecial);
     return true;
   }
 

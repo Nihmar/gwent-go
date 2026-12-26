@@ -197,10 +197,7 @@ class CardInstance {
   /// Set by the Monsters faction ability so a unit survives a round.
   bool noRemove = false;
 
-  /// Set when the card is removed from the battlefield and triggers an ability.
-  bool removedTriggered = false;
-
-  /// Cards created by an ability (a leader's temporary Horn) are discarded
+  /// Cards created by an ability (a leader's Horn, an Avenger's summon) vanish
   /// instead of going to the graveyard.
   bool temporary = false;
 
@@ -216,8 +213,6 @@ class CardInstance {
   List<String> get abilities => definition.abilities;
 
   bool hasAbility(String ability) => definition.hasAbility(ability);
-
-  void resetStrength() => currentStrength = baseStrength;
 
   @override
   String toString() => 'CardInstance($uid, $name)';

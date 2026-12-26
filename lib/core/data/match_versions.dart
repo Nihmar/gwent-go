@@ -12,7 +12,7 @@ abstract final class MatchVersions {
 
   /// Version of the rules themselves, for balance changes that keep the card
   /// catalog stable.
-  static const int rulesVersion = 1;
+  static const int rulesVersion = 2;
 
   /// Content hash of the shipped catalog.
   static final String catalogHash = hashCards(allCards);

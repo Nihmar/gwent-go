@@ -16,10 +16,13 @@ class AiPlayCard extends AiAction {
 }
 
 class AiActivateLeader extends AiAction {
-  const AiActivateLeader({this.targetRow, this.target});
+  const AiActivateLeader({this.targetRow, this.target, this.deckPick});
 
   final CardRow? targetRow;
   final CardInstance? target;
+
+  /// Card to take from the deck, for leaders that let the player choose one.
+  final CardInstance? deckPick;
 }
 
 class AiPass extends AiAction {

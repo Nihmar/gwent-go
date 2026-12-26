@@ -32,16 +32,26 @@ class AiEvaluator {
   int get opponentTotal => Scoring.playerTotal(state, opponent.index);
   int get scoreDifference => opponentTotal - playerTotal;
 
+  /// True when the opponent has passed and the current score already wins the
+  /// round, so every further card would be wasted.
+  bool get roundSecured {
+    if (!opponent.passed) return false;
+    if (playerTotal != opponentTotal) return playerTotal > opponentTotal;
+    return player.faction == CardFaction.nilfgaard &&
+        opponent.faction != CardFaction.nilfgaard;
+  }
+
   List<AiCandidate> candidates() {
     final result = <AiCandidate>[];
     for (final card in player.hand) {
+      if (!engine.canPlayCard(playerIndex, card)) continue;
       final option = evaluateCard(card);
       if (option.$1.isFinite && option.$1 >= 0) {
         result.add(AiCandidate(option.$1, option.$2));
       }
     }
     final leader = leaderCandidate();
-    if (leader != null) result.add(leader);
+    if (leader != null && leader.weight > 0) result.add(leader);
     result.add(AiCandidate(passWeight(), const AiPass()));
     return result;
   }
@@ -76,6 +86,7 @@ class AiEvaluator {
     }
     if (card.hasAbility(Ability.muster)) weight *= 3;
     if (card.hasAbility(Ability.medic)) weight += _medicValue();
+    if (card.hasAbility(Ability.scorch)) weight += _globalScorchValue();
     if (card.hasAbility(Ability.scorchClose)) {
       weight += _rowScorchValue(CardRow.close);
     } else if (card.hasAbility(Ability.scorchRanged)) {
@@ -354,22 +365,29 @@ class AiEvaluator {
         );
       case 'foltest_king':
         return AiCandidate(
-          _weatherValue(_weatherById(Ability.fog)),
+          _deckWeatherValue(Ability.fog),
+          const AiActivateLeader(),
+        );
+      case 'foltest_lord':
+        return AiCandidate(
+          state.activeWeather.isEmpty
+              ? 0
+              : _weatherValue(_weatherById(Ability.clear)),
           const AiActivateLeader(),
         );
       case 'emhyr_imperial':
         return AiCandidate(
-          _weatherValue(_weatherById(Ability.rain)),
+          _deckWeatherValue(Ability.rain),
           const AiActivateLeader(),
         );
       case 'francesca_pureblood':
         return AiCandidate(
-          _weatherValue(_weatherById(Ability.frost)),
+          _deckWeatherValue(Ability.frost),
           const AiActivateLeader(),
         );
       case 'eredin_king':
-        final best = _bestWeatherInDeck();
-        return AiCandidate(best, const AiActivateLeader());
+        final (value, pick) = _bestWeatherInDeck();
+        return AiCandidate(value, AiActivateLeader(deckPick: pick));
       case 'eredin_bringer_of_death':
         return AiCandidate(_medicValue(), const AiActivateLeader());
       case 'emhyr_relentless':
@@ -381,7 +399,16 @@ class AiEvaluator {
                   .reduce((a, b) => a > b ? a : b);
         return AiCandidate(value, const AiActivateLeader());
       case 'eredin_destroyer':
-        return AiCandidate(20, const AiActivateLeader());
+        // Only worth it when both discards are cards the hand can spare.
+        final discards = engine
+            .mulliganDiscards(player)
+            .take(2)
+            .where((c) => c.baseStrength < 7);
+        if (discards.length < 2) return null;
+        return AiCandidate(
+          discards.first.hasAbility(Ability.muster) ? 50 : 25,
+          const AiActivateLeader(),
+        );
       case 'crach_an_craite':
         return AiCandidate(
           (player.graveyard.where((c) => c.isUnit).length * 4).toDouble(),
@@ -395,19 +422,31 @@ class AiEvaluator {
     }
   }
 
-  double _bestWeatherInDeck() {
+  (double, CardInstance?) _bestWeatherInDeck() {
     var best = 0.0;
+    CardInstance? pick;
     for (final card in player.deck.where((c) => c.isWeather)) {
       final value = _weatherValue(card);
-      if (value > best) best = value;
+      if (value > best) {
+        best = value;
+        pick = card;
+      }
     }
-    return best;
+    return (best, pick);
   }
+
+  /// Value of a leader that plays the [ability] weather card from the deck;
+  /// zero when the deck does not hold one.
+  double _deckWeatherValue(String ability) =>
+      player.deck.any((c) => c.abilities.length == 1 && c.hasAbility(ability))
+      ? _weatherValue(_weatherById(ability))
+      : 0;
 
   CardInstance _weatherById(String ability) {
     final id = switch (ability) {
       Ability.fog => 'fog',
       Ability.rain => 'rain',
+      Ability.clear => 'clear',
       _ => 'frost',
     };
     return CardInstance(
